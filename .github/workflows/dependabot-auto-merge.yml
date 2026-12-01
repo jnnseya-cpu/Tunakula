@@ -1,0 +1,32 @@
+# Optional, conservative automated dependency fixing. For Dependabot PRs ONLY, and only patch-level or
+# github-actions updates, it enables GitHub's native auto-merge — which merges solely after the required CI checks
+# pass. It is OFF until you opt in by setting the repository variable DEPENDABOT_AUTOMERGE=true, because
+# auto-merging dependency code into a payment platform is a supply-chain tradeoff you should choose deliberately.
+# Minor/major app-dependency updates are left for a human to review and merge.
+name: Dependabot auto-merge
+
+on: pull_request
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  auto-merge:
+    if: github.actor == 'dependabot[bot]' && vars.DEPENDABOT_AUTOMERGE == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Dependabot metadata
+        id: meta
+        uses: dependabot/fetch-metadata@v2
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Enable auto-merge (patch updates and github-actions only)
+        if: steps.meta.outputs.update-type == 'version-update:semver-patch' || steps.meta.outputs.package-ecosystem == 'github_actions'
+        env:
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh pr review --approve "$PR_URL"
+          gh pr merge --auto --squash "$PR_URL"

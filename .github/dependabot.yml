@@ -1,12 +1,30 @@
-# PRD §28.7: dependency scanning and updates.
+# PRD §28.7: dependency scanning and updates. Dependabot opens PRs for outdated/vulnerable dependencies; CI gates
+# them (npm audit + the full suite), and .github/workflows/dependabot-auto-merge.yml can auto-merge patch updates
+# once CI passes (opt-in). Updates are grouped to cut PR noise.
 version: 2
 updates:
   - package-ecosystem: npm
     directory: /
     schedule:
       interval: weekly
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 10
+    labels: ["dependencies"]
+    commit-message:
+      prefix: "deps"
+    groups:
+      # One PR for all patch bumps, and one for dev-dependency minor bumps — easy to review and safe to auto-merge.
+      patch-updates:
+        update-types: ["patch"]
+      dev-minor:
+        dependency-type: "development"
+        update-types: ["minor"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    labels: ["dependencies", "github-actions"]
+    commit-message:
+      prefix: "ci"
+    groups:
+      actions:
+        patterns: ["*"]

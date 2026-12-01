@@ -21,4 +21,6 @@ jobs:
       - uses: github/codeql-action/init@v3
         with:
           languages: javascript-typescript
+          # Deeper security query suite (more rules than the default), for the API, web and apps.
+          queries: security-extended
       - uses: github/codeql-action/analyze@v3

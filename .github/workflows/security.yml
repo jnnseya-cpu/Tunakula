@@ -1,0 +1,89 @@
+# Automated security scanning: committed-secret detection on every change, and a scheduled dependency audit that
+# raises a tracking issue when a new high/critical vulnerability appears, so nothing rots silently. Static code
+# analysis is handled by codeql.yml; per-PR dependency gating by ci.yml (`npm audit --audit-level=high`).
+name: Security
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "23 4 * * *" # daily dependency audit
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Block credentials from ever landing in the repo (a top breach vector). On a PR, scan only the new commits;
+  # otherwise scan the whole history. Test fixtures with obvious fake secrets are allowlisted in .gitleaks.toml.
+  secret-scan:
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Install gitleaks
+        run: |
+          curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.21.2/gitleaks_8.21.2_linux_x64.tar.gz | tar -xz gitleaks
+          ./gitleaks version
+      - name: Scan for secrets
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            ./gitleaks detect --source . --redact --no-banner --exit-code 1 \
+              --log-opts="${{ github.event.pull_request.base.sha }}..${{ github.sha }}"
+          else
+            ./gitleaks detect --source . --redact --no-banner --exit-code 1
+          fi
+
+  # Daily: if a new high/critical advisory affects our dependencies, open or refresh a tracking issue.
+  dependency-audit:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Audit and raise an issue on high/critical findings
+        run: |
+          set +e
+          npm audit --audit-level=high --json > audit.json
+          set -e
+          HIGH=$(jq '(.metadata.vulnerabilities.high // 0) + (.metadata.vulnerabilities.critical // 0)' audit.json)
+          echo "high+critical: $HIGH"
+          TITLE="Security: dependency vulnerabilities (automated)"
+          EXISTING=$(gh issue list --state open --search "in:title \"$TITLE\"" --json number --jq '.[0].number // empty')
+          if [ "$HIGH" -gt 0 ]; then
+            {
+              echo "The daily dependency audit found **$HIGH** high/critical advisory finding(s)."
+              echo
+              echo '```'
+              npm audit --audit-level=high || true
+              echo '```'
+              echo
+              echo "_Automated by .github/workflows/security.yml — $(date -u +%FT%TZ)._"
+            } > body.md
+            if [ -n "$EXISTING" ]; then
+              gh issue comment "$EXISTING" --body-file body.md
+            else
+              gh issue create --title "$TITLE" --label security --body-file body.md || gh issue create --title "$TITLE" --body-file body.md
+            fi
+          elif [ -n "$EXISTING" ]; then
+            gh issue comment "$EXISTING" --body "The latest audit found no high/critical advisories. Closing. _(automated)_"
+            gh issue close "$EXISTING"
+          fi

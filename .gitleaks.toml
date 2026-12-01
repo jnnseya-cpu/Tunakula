@@ -1,0 +1,31 @@
+# Gitleaks config for Tunakula. Extends the default rule set and allowlists the obvious, intentional fake secrets
+# used in tests, fixtures and docs — so the scan flags real leaks, not test scaffolding.
+title = "Tunakula gitleaks config"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Test fixtures and docs use deliberately fake secrets"
+paths = [
+  '''.*/test/.*''',
+  '''.*/test-http/.*''',
+  '''.*\.test\.ts$''',
+  '''.*/testing\.ts$''',
+  '''(^|.*/)AGENTS\.md$''',
+  '''(^|.*/)CLAUDE\.md$''',
+  '''.*\.example$''',
+  '''.*\.example\..*''',
+]
+
+[[allowlists]]
+description = "Obvious placeholder / test secret values"
+regexTarget = "match"
+regexes = [
+  '''test-secret-test-secret''',
+  '''whsec[-_]test''',
+  '''sk_test''',
+  '''set-by-eas-init''',
+  '''tunakula_app''',
+  '''POSTGRES_PASSWORD: postgres''',
+]
